@@ -33,12 +33,19 @@ export function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastIdRef = useRef(1);
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const notify = useCallback((type: ToastMessage['type'], text: string) => {
     const id = toastIdRef.current++;
     setToasts((prev) => [...prev, { id, type, text }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    window.setTimeout(
+      () => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      },
+      type === 'error' ? 8000 : 3600
+    );
   }, []);
 
   // 1. Initialize & subscribe to Supabase Auth session
@@ -69,9 +76,11 @@ export function App() {
     };
   }, []);
 
+  const sessionUserId = session?.user?.id ?? null;
+
   // 2. Load cloud vocab & check legacy localStorage backup after login
   useEffect(() => {
-    if (!session) {
+    if (!sessionUserId) {
       setItems([]);
       setTodayReviewedCount(0);
       setLocalBackupItems([]);
@@ -93,6 +102,7 @@ export function App() {
         setLocalBackupItems(storageService.getLocalBackupItems());
       } catch (err) {
         if (!mounted) return;
+        console.error('[App:loadUserData] 데이터 로드 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '클라우드 데이터를 불러오지 못했습니다.'
@@ -106,7 +116,7 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, [session, notify]);
+  }, [sessionUserId, notify]);
 
   const dueCount = useMemo(
     () => items.filter((item) => isDueForReview(item.nextReviewDate)).length,
@@ -140,6 +150,7 @@ export function App() {
         );
       }
     } catch (err) {
+      console.error('[App:handleMigrateLocalToCloud] 로컬 데이터 마이그레이션 실패:', err);
       notify(
         'error',
         err instanceof Error ? err.message : '로컬 데이터 가져오기에 실패했습니다.'
@@ -155,6 +166,7 @@ export function App() {
       setItems((prev) => [...created, ...prev]);
       notify('success', `추천 샘플 표현 ${created.length}개가 추가되었습니다.`);
     } catch (err) {
+      console.error('[App:handleSeedSamples] 샘플 데이터 추가 실패:', err);
       notify(
         'error',
         err instanceof Error ? err.message : '샘플 데이터를 불러오지 못했습니다.'
@@ -178,6 +190,7 @@ export function App() {
         setItems((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
         setTodayReviewedCount(nextStats.reviewedCount);
       } catch (err) {
+        console.error('[App:handleRateItem] 복습 결과 저장 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '복습 결과를 저장하지 못했습니다.'
@@ -193,6 +206,7 @@ export function App() {
         const created = await storageService.addItem(input);
         setItems((prev) => [created, ...prev]);
       } catch (err) {
+        console.error('[App:handleAddSingle] 표현 저장 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '표현 저장에 실패했습니다.'
@@ -209,6 +223,7 @@ export function App() {
         const created = await storageService.bulkAddItems(inputs);
         setItems((prev) => [...created, ...prev]);
       } catch (err) {
+        console.error('[App:handleBulkAdd] 일괄 등록 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '일괄 등록에 실패했습니다.'
@@ -226,10 +241,12 @@ export function App() {
         setItems((prev) => prev.map((it) => (it.id === saved.id ? saved : it)));
         notify('success', '표현이 수정되었습니다.');
       } catch (err) {
+        console.error('[App:handleUpdateItem] 표현 수정 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '표현 수정에 실패했습니다.'
         );
+        throw err;
       }
     },
     [notify]
@@ -242,10 +259,12 @@ export function App() {
         setItems((prev) => prev.filter((it) => it.id !== id));
         notify('info', '표현이 삭제되었습니다.');
       } catch (err) {
+        console.error('[App:handleDeleteItem] 표현 삭제 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '표현 삭제에 실패했습니다.'
         );
+        throw err;
       }
     },
     [notify]
@@ -260,10 +279,12 @@ export function App() {
           notify('success', `"${updated.expression}" 표현이 오늘의 복습에 추가되었습니다.`);
         }
       } catch (err) {
+        console.error('[App:handleForceReview] 복습 일정 초기화 실패:', err);
         notify(
           'error',
           err instanceof Error ? err.message : '복습 일정 초기화에 실패했습니다.'
         );
+        throw err;
       }
     },
     [notify]
@@ -293,11 +314,11 @@ export function App() {
     );
   }
 
-  // Unauthenticated view: clean Google Sign-In screen only
+  // Unauthenticated view: clean Email Sign-In screen only
   if (!session) {
     return (
       <>
-        <ToastContainer toasts={toasts} />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         <LoginScreen theme={theme} onToggleTheme={toggleTheme} />
       </>
     );
@@ -322,7 +343,7 @@ export function App() {
         onSignOut={() => void handleSignOut()}
       />
 
-      <ToastContainer toasts={toasts} />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
       <main className="mx-auto max-w-5xl px-4 pb-24 pt-6 sm:px-6 md:pb-12 md:pt-8">
         {/* LocalStorage -> Supabase Migration Banner */}

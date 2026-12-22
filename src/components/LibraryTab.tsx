@@ -240,7 +240,9 @@ export function LibraryTab({
                       {!due && (
                         <button
                           type="button"
-                          onClick={() => void onForceReview(item.id)}
+                          onClick={() => {
+                            void onForceReview(item.id).catch(() => {});
+                          }}
                           title="강제 복습 (오늘 날짜로 초기화)"
                           className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-950/60 dark:hover:text-amber-300"
                         >
@@ -353,6 +355,30 @@ function VocabEditModal({
           ? quizSentence.trim()
           : generateQuizSentence(expression, ex1En || ex2En),
       });
+    } catch {
+      // Error toast and console log are already handled by App.tsx
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleModalDelete = async () => {
+    setIsBusy(true);
+    try {
+      await onDelete(item.id);
+    } catch {
+      // Error toast and console log are already handled by App.tsx
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleModalForceReview = async () => {
+    setIsBusy(true);
+    try {
+      await onForceReview(item.id);
+    } catch {
+      // Error toast and console log are already handled by App.tsx
     } finally {
       setIsBusy(false);
     }
@@ -482,7 +508,7 @@ function VocabEditModal({
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() => void onForceReview(item.id)}
+                onClick={() => void handleModalForceReview()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -503,7 +529,7 @@ function VocabEditModal({
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => void onDelete(item.id)}
+                  onClick={() => void handleModalDelete()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-700"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

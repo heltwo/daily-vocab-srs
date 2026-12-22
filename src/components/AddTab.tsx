@@ -102,10 +102,12 @@ export function AddTab({
 
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Bulk import state
   const [bulkText, setBulkText] = useState('');
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
 
   const geminiReady = isGeminiConfigured();
@@ -210,6 +212,7 @@ export function AddTab({
     setEx2Ko('');
     setQuizSentence('');
     setAiError(null);
+    setSubmitError(null);
   };
 
   const handleAiAutoFill = async () => {
@@ -256,16 +259,22 @@ export function AddTab({
 
   const handleSingleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!expression.trim() || !meaning.trim()) {
-      onNotify('error', '영어 표현과 한글 뜻은 필수 입력 항목입니다.');
+    setSubmitError(null);
+
+    const trimmedExpression = expression.trim();
+    const trimmedMeaning = meaning.trim();
+
+    if (!trimmedExpression || !trimmedMeaning) {
+      const msg = '영어 표현과 한글 뜻은 필수 입력 항목입니다.';
+      setSubmitError(msg);
+      onNotify('error', msg);
       return;
     }
 
     if (duplicateItem) {
-      onNotify(
-        'error',
-        `이미 등록된 표현입니다. (기존 뜻: ${duplicateItem.meaning}) 전체 목록에서 수정하거나 덮어쓰기를 이용해 주세요.`
-      );
+      const msg = `이미 등록된 표현입니다. (기존 뜻: ${duplicateItem.meaning}) 전체 목록에서 수정하거나 덮어쓰기를 이용해 주세요.`;
+      setSubmitError(msg);
+      onNotify('error', msg);
       return;
     }
 
@@ -273,8 +282,8 @@ export function AddTab({
     try {
       await onAddSingle({
         type: detectedType,
-        expression: expression.trim(),
-        meaning: meaning.trim(),
+        expression: trimmedExpression,
+        meaning: trimmedMeaning,
         nuance: nuance.trim(),
         examples: [
           { en: ex1En.trim(), ko: ex1Ko.trim() },
@@ -282,10 +291,13 @@ export function AddTab({
         ],
         quizSentence: quizSentence.trim()
           ? quizSentence.trim()
-          : generateQuizSentence(expression, ex1En || ex2En),
+          : generateQuizSentence(trimmedExpression, ex1En.trim() || ex2En.trim()),
       });
       resetSingleForm();
-      onNotify('success', `"${expression.trim()}" 표현이 오늘의 복습에 추가되었습니다.`);
+      onNotify('success', `"${trimmedExpression}" 표현이 오늘의 복습에 추가되었습니다.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '표현 저장에 실패했습니다.';
+      setSubmitError(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -293,8 +305,12 @@ export function AddTab({
 
   const handleOverwriteDuplicate = async () => {
     if (!duplicateItem) return;
+    setSubmitError(null);
+
     if (!meaning.trim()) {
-      onNotify('error', '기존 항목을 덮어쓰려면 한글 뜻을 입력해 주세요.');
+      const msg = '기존 항목을 덮어쓰려면 한글 뜻을 입력해 주세요.';
+      setSubmitError(msg);
+      onNotify('error', msg);
       return;
     }
 
@@ -312,24 +328,45 @@ export function AddTab({
       ];
       await onOverwriteExisting({
         ...duplicateItem,
+        type: duplicateItem.type || detectedType,
         expression: expression.trim(),
         meaning: meaning.trim(),
         nuance: nuance.trim() || duplicateItem.nuance,
         examples: nextExamples,
         quizSentence: quizSentence.trim()
           ? quizSentence.trim()
-          : duplicateItem.quizSentence || generateQuizSentence(expression, nextExamples[0].en),
+          : duplicateItem.quizSentence ||
+            generateQuizSentence(expression.trim(), nextExamples[0].en || nextExamples[1].en),
       });
       resetSingleForm();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '표현 덮어쓰기에 실패했습니다.';
+      setSubmitError(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleForceReviewDuplicate = async (id: string) => {
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      await onForceReview(id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '복습 일정 초기화에 실패했습니다.';
+      setSubmitError(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleBulkSubmit = async () => {
+    setBulkError(null);
     const totalCandidateCount = newBulkRows.length + duplicateBulkCount;
     if (totalCandidateCount === 0) {
-      onNotify('error', '등록할 유효한 항목이 없습니다. "영어 표현 / 한글 뜻" 형식으로 입력해 주세요.');
+      const msg = '등록할 유효한 항목이 없습니다. "영어 표현 / 한글 뜻" 형식으로 입력해 주세요.';
+      setBulkError(msg);
+      onNotify('error', msg);
       return;
     }
 
@@ -344,6 +381,7 @@ export function AddTab({
     setIsBulkSubmitting(true);
     try {
       const inputs: NewVocabInput[] = newBulkRows.map((row) => ({
+        type: DEFAULT_VOCAB_TYPE,
         expression: row.expression,
         meaning: row.meaning,
         nuance: row.nuance,
@@ -351,7 +389,7 @@ export function AddTab({
           { en: '', ko: '' },
           { en: '', ko: '' },
         ],
-        quizSentence: `Complete the expression: _____`,
+        quizSentence: generateQuizSentence(row.expression),
       }));
       await onBulkAdd(inputs);
       setBulkText('');
@@ -359,6 +397,9 @@ export function AddTab({
         'success',
         `총 ${totalCandidateCount}개 중 ${inputs.length}개 신규 등록 완료 (중복 ${duplicateBulkCount}개 제외)`
       );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '일괄 등록에 실패했습니다.';
+      setBulkError(msg);
     } finally {
       setIsBulkSubmitting(false);
     }
@@ -489,7 +530,7 @@ export function AddTab({
                   <button
                     type="button"
                     disabled={isSubmitting}
-                    onClick={() => void onForceReview(duplicateItem.id)}
+                    onClick={() => void handleForceReviewDuplicate(duplicateItem.id)}
                     className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2.5 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50"
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -632,6 +673,13 @@ export function AddTab({
             />
           </div>
 
+          {submitError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+              <span className="break-words">{submitError}</span>
+            </div>
+          )}
+
           {/* Actions */}
           <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-end">
             <button
@@ -647,8 +695,17 @@ export function AddTab({
               disabled={isSubmitting}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
             >
-              <Check className="h-4 w-4" />
-              표현 등록하기
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  등록 중...
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  표현 등록하기
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -777,11 +834,21 @@ export function AddTab({
             </div>
           )}
 
+          {bulkError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-relaxed text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+              <span className="break-words">{bulkError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2.5">
             {bulkText && (
               <button
                 type="button"
-                onClick={() => setBulkText('')}
+                onClick={() => {
+                  setBulkText('');
+                  setBulkError(null);
+                }}
                 className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 비우기
@@ -793,10 +860,19 @@ export function AddTab({
               onClick={() => void handleBulkSubmit()}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
             >
-              <Check className="h-4 w-4" />
-              {newBulkRows.length > 0
-                ? `${newBulkRows.length}개 신규 표현 일괄 등록`
-                : '일괄 등록하기'}
+              {isBulkSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  등록 중...
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  {newBulkRows.length > 0
+                    ? `${newBulkRows.length}개 신규 표현 일괄 등록`
+                    : '일괄 등록하기'}
+                </>
+              )}
             </button>
           </div>
         </div>

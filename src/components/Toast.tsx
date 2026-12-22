@@ -1,4 +1,4 @@
-import { CheckCircle2, Info, XCircle } from 'lucide-react';
+import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 
 export interface ToastMessage {
   id: number;
@@ -6,7 +6,13 @@ export interface ToastMessage {
   text: string;
 }
 
-export function ToastContainer({ toasts }: { toasts: ToastMessage[] }) {
+export function ToastContainer({
+  toasts,
+  onDismiss,
+}: {
+  toasts: ToastMessage[];
+  onDismiss?: (id: number) => void;
+}) {
   if (toasts.length === 0) return null;
 
   return (
@@ -14,7 +20,8 @@ export function ToastContainer({ toasts }: { toasts: ToastMessage[] }) {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`animate-fade-slide pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg backdrop-blur-md ${
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          className={`animate-fade-slide pointer-events-auto flex max-w-md items-start gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg backdrop-blur-md ${
             toast.type === 'success'
               ? 'border-emerald-200 bg-emerald-50/95 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-100'
               : toast.type === 'error'
@@ -23,15 +30,25 @@ export function ToastContainer({ toasts }: { toasts: ToastMessage[] }) {
           }`}
         >
           {toast.type === 'success' && (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           )}
           {toast.type === 'error' && (
-            <XCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
           )}
           {toast.type === 'info' && (
-            <Info className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
           )}
-          <span>{toast.text}</span>
+          <span className="min-w-0 flex-1 break-words">{toast.text}</span>
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              aria-label="알림 닫기"
+              className="mt-0.5 shrink-0 rounded p-0.5 opacity-60 transition hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       ))}
     </div>

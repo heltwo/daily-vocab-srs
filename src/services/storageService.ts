@@ -52,6 +52,50 @@ export interface VocabStorageAdapter {
   migrateLocalItemsToCloud(localItems: VocabItem[]): Promise<LocalMigrationResult>;
 }
 
+interface SupabaseErrorLike {
+  message?: string;
+  code?: string;
+  details?: string | null;
+  hint?: string | null;
+  status?: number;
+}
+
+function formatSupabaseError(error: SupabaseErrorLike | null | undefined): string {
+  if (!error) return '알 수 없는 오류';
+  const parts: string[] = [];
+  if (error.code) {
+    parts.push(`[${error.code}]`);
+  }
+  if (error.message) {
+    parts.push(error.message);
+  }
+  if (error.details && error.details !== error.message) {
+    parts.push(`(${error.details})`);
+  }
+  if (error.hint) {
+    parts.push(`Hint: ${error.hint}`);
+  }
+  return parts.length > 0 ? parts.join(' ') : '알 수 없는 오류';
+}
+
+function throwSupabaseError(
+  context: string,
+  userPrefix: string,
+  error: SupabaseErrorLike | null | undefined,
+  extra?: Record<string, unknown>
+): never {
+  console.error(`[storageService:${context}] Supabase error:`, {
+    code: error?.code ?? null,
+    message: error?.message ?? null,
+    details: error?.details ?? null,
+    hint: error?.hint ?? null,
+    status: error?.status ?? null,
+    raw: error,
+    ...extra,
+  });
+  throw new Error(`${userPrefix}: ${formatSupabaseError(error)}`);
+}
+
 function normalizeExpressionKey(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -61,6 +105,38 @@ function sanitizeType(value: unknown): VocabType {
     return value;
   }
   return DEFAULT_VOCAB_TYPE;
+}
+
+function sanitizeDateString(value: unknown): string {
+  if (typeof value === 'string') {
+    const candidate = value.trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  return getTodayDateString();
+}
+
+function sanitizeNonNegativeInt(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.round(num));
+}
+
+function sanitizeEaseFactor(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 2.5;
+  return Math.max(1.3, Number(num.toFixed(2)));
+}
+
+function sanitizeIsoTimestamp(value: unknown): string {
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return new Date().toISOString();
 }
 
 function sanitizeExamples(raw: unknown): VocabExample[] {
@@ -95,17 +171,21 @@ function mapRowToVocabItem(row: VocabItemRow): VocabItem {
 }
 
 function buildInsertPayload(input: NewVocabInput, userId: string) {
+  const expression = String(input.expression ?? '').trim();
+  const meaning = String(input.meaning ?? '').trim();
+  const nuance = String(input.nuance ?? '').trim();
   const examples = sanitizeExamples(input.examples);
-  const quizSentence = input.quizSentence.trim()
-    ? input.quizSentence.trim()
-    : generateQuizSentence(input.expression, examples[0]?.en);
+  const rawQuizSentence = String(input.quizSentence ?? '').trim();
+  const quizSentence = rawQuizSentence
+    ? rawQuizSentence
+    : generateQuizSentence(expression, examples[0]?.en || examples[1]?.en);
 
   return {
     user_id: userId,
-    type: input.type ?? DEFAULT_VOCAB_TYPE,
-    expression: input.expression.trim(),
-    meaning: input.meaning.trim(),
-    nuance: input.nuance.trim(),
+    type: sanitizeType(input.type),
+    expression,
+    meaning,
+    nuance,
     examples,
     quiz_sentence: quizSentence,
     interval: 0,
@@ -118,7 +198,7 @@ function buildInsertPayload(input: NewVocabInput, userId: string) {
 function requireSupabase() {
   if (!supabase) {
     throw new Error(
-      'Supabase가 설정되지 않았습니다. .env 파일에 VITE_SUPABASE_URL과 VITE_SUPABASE_ANON_KEY를 입력해 주세요.'
+      'Supabase가 설정되지 않았습니다. 환경변수(VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)를 확인해 주세요.'
     );
   }
   return supabase;
@@ -126,13 +206,34 @@ function requireSupabase() {
 
 async function requireUserId(): Promise<string> {
   const client = requireSupabase();
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await client.auth.getSession();
+
+  if (sessionError) {
+    console.error('[storageService:requireUserId] getSession error:', sessionError);
+  }
+
+  if (session?.user?.id) {
+    return session.user.id;
+  }
+
   const {
     data: { user },
-    error,
+    error: userError,
   } = await client.auth.getUser();
-  if (error || !user) {
-    throw new Error('로그인이 필요합니다. Google 계정으로 로그인해 주세요.');
+
+  if (userError || !user) {
+    const authError = userError ?? sessionError;
+    console.error('[storageService:requireUserId] Auth error:', authError);
+    if (authError) {
+      throw new Error(`인증 상태를 확인할 수 없습니다. 다시 로그인해 주세요: ${formatSupabaseError(authError)}`);
+    }
+    throw new Error('로그인이 필요합니다. 이메일 계정으로 다시 로그인해 주세요.');
   }
+
   return user.id;
 }
 
@@ -148,7 +249,7 @@ class SupabaseVocabService implements VocabStorageAdapter {
       .order('created_at', { ascending: false });
 
     if (error) {
-      throw new Error(`표현 목록을 불러오지 못했습니다: ${error.message}`);
+      throwSupabaseError('getAll', '표현 목록을 불러오지 못했습니다', error, { userId });
     }
 
     return ((data ?? []) as VocabItemRow[]).map(mapRowToVocabItem);
@@ -159,14 +260,30 @@ class SupabaseVocabService implements VocabStorageAdapter {
     const userId = await requireUserId();
 
     const payload = buildInsertPayload(input, userId);
+    if (!payload.expression || !payload.meaning) {
+      throw new Error('영어 표현과 한글 뜻은 필수 입력 항목입니다.');
+    }
+
     const { data, error } = await client
       .from('vocab_items')
       .insert(payload)
       .select('*')
       .single();
 
-    if (error || !data) {
-      throw new Error(`표현을 저장하지 못했습니다: ${error?.message ?? '알 수 없는 오류'}`);
+    if (error) {
+      throwSupabaseError('addItem', '표현을 저장하지 못했습니다', error, { payload });
+    }
+
+    if (!data) {
+      throwSupabaseError(
+        'addItem',
+        '표현을 저장하지 못했습니다',
+        {
+          code: 'EMPTY_RESPONSE',
+          message: '저장 결과를 반환받지 못했습니다. (Supabase RLS 정책을 확인해 주세요.)',
+        },
+        { payload }
+      );
     }
 
     return mapRowToVocabItem(data as VocabItemRow);
@@ -177,14 +294,36 @@ class SupabaseVocabService implements VocabStorageAdapter {
     const client = requireSupabase();
     const userId = await requireUserId();
 
-    const payloads = inputs.map((input) => buildInsertPayload(input, userId));
+    const payloads = inputs
+      .map((input) => buildInsertPayload(input, userId))
+      .filter((payload) => payload.expression.length > 0 && payload.meaning.length > 0);
+
+    if (payloads.length === 0) {
+      throw new Error('등록할 유효한 표현이 없습니다. 영어 표현과 한글 뜻을 확인해 주세요.');
+    }
+
     const { data, error } = await client.from('vocab_items').insert(payloads).select('*');
 
     if (error) {
-      throw new Error(`일괄 등록에 실패했습니다: ${error.message}`);
+      throwSupabaseError('bulkAddItems', '일괄 등록에 실패했습니다', error, {
+        count: payloads.length,
+        samplePayload: payloads[0],
+      });
     }
 
-    return ((data ?? []) as VocabItemRow[]).map(mapRowToVocabItem);
+    if (!data || data.length === 0) {
+      throwSupabaseError(
+        'bulkAddItems',
+        '일괄 등록에 실패했습니다',
+        {
+          code: 'EMPTY_RESPONSE',
+          message: '저장 결과를 반환받지 못했습니다. (Supabase RLS 정책을 확인해 주세요.)',
+        },
+        { count: payloads.length }
+      );
+    }
+
+    return (data as VocabItemRow[]).map(mapRowToVocabItem);
   }
 
   async updateItem(item: VocabItem): Promise<VocabItem> {
@@ -192,27 +331,48 @@ class SupabaseVocabService implements VocabStorageAdapter {
     const userId = await requireUserId();
 
     const examples = sanitizeExamples(item.examples);
+    const expression = String(item.expression ?? '').trim();
+    const meaning = String(item.meaning ?? '').trim();
+    const updatePayload = {
+      type: sanitizeType(item.type),
+      expression,
+      meaning,
+      nuance: String(item.nuance ?? '').trim(),
+      examples,
+      quiz_sentence:
+        String(item.quizSentence ?? '').trim() ||
+        generateQuizSentence(expression, examples[0]?.en || examples[1]?.en),
+      interval: sanitizeNonNegativeInt(item.interval, 0),
+      repetition: sanitizeNonNegativeInt(item.repetition, 0),
+      ease_factor: sanitizeEaseFactor(item.easeFactor),
+      next_review_date: sanitizeDateString(item.nextReviewDate),
+    };
+
     const { data, error } = await client
       .from('vocab_items')
-      .update({
-        type: item.type,
-        expression: item.expression.trim(),
-        meaning: item.meaning.trim(),
-        nuance: item.nuance.trim(),
-        examples,
-        quiz_sentence: item.quizSentence.trim(),
-        interval: item.interval,
-        repetition: item.repetition,
-        ease_factor: item.easeFactor,
-        next_review_date: item.nextReviewDate,
-      })
+      .update(updatePayload)
       .eq('id', item.id)
       .eq('user_id', userId)
       .select('*')
       .single();
 
-    if (error || !data) {
-      throw new Error(`표현을 수정하지 못했습니다: ${error?.message ?? '알 수 없는 오류'}`);
+    if (error) {
+      throwSupabaseError('updateItem', '표현을 수정하지 못했습니다', error, {
+        id: item.id,
+        updatePayload,
+      });
+    }
+
+    if (!data) {
+      throwSupabaseError(
+        'updateItem',
+        '표현을 수정하지 못했습니다',
+        {
+          code: 'EMPTY_RESPONSE',
+          message: '수정 결과를 반환받지 못했습니다.',
+        },
+        { id: item.id }
+      );
     }
 
     return mapRowToVocabItem(data as VocabItemRow);
@@ -229,7 +389,7 @@ class SupabaseVocabService implements VocabStorageAdapter {
       .eq('user_id', userId);
 
     if (error) {
-      throw new Error(`표현을 삭제하지 못했습니다: ${error.message}`);
+      throwSupabaseError('deleteItem', '표현을 삭제하지 못했습니다', error, { id });
     }
   }
 
@@ -247,7 +407,7 @@ class SupabaseVocabService implements VocabStorageAdapter {
       .maybeSingle();
 
     if (error) {
-      throw new Error(`복습 일정을 초기화하지 못했습니다: ${error.message}`);
+      throwSupabaseError('forceReviewToday', '복습 일정을 초기화하지 못했습니다', error, { id });
     }
 
     return data ? mapRowToVocabItem(data as VocabItemRow) : null;
@@ -265,7 +425,12 @@ class SupabaseVocabService implements VocabStorageAdapter {
       .eq('review_date', today)
       .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      console.error('[storageService:getTodayStats] Supabase error:', error);
+      return { date: today, reviewedCount: 0 };
+    }
+
+    if (!data) {
       return { date: today, reviewedCount: 0 };
     }
 
@@ -294,6 +459,7 @@ class SupabaseVocabService implements VocabStorageAdapter {
     );
 
     if (error) {
+      console.error('[storageService:incrementTodayReviewed] Supabase error:', error);
       // Non-blocking fallback so review flow continues smoothly even if stats table is unavailable
       return { date: today, reviewedCount: nextCount };
     }
@@ -375,15 +541,15 @@ class SupabaseVocabService implements VocabStorageAdapter {
         user_id: userId,
         type: sanitizeType(item.type),
         expression: item.expression.trim(),
-        meaning: (item.meaning ?? '').trim(),
-        nuance: (item.nuance ?? '').trim(),
+        meaning: String(item.meaning ?? '').trim(),
+        nuance: String(item.nuance ?? '').trim(),
         examples,
         quiz_sentence: quizSentence,
-        created_at: item.createdAt || new Date().toISOString(),
-        interval: Math.max(0, Number(item.interval ?? 0)),
-        repetition: Math.max(0, Number(item.repetition ?? 0)),
-        ease_factor: Math.max(1.3, Number(item.easeFactor ?? 2.5)),
-        next_review_date: item.nextReviewDate?.slice(0, 10) || getTodayDateString(),
+        created_at: sanitizeIsoTimestamp(item.createdAt),
+        interval: sanitizeNonNegativeInt(item.interval, 0),
+        repetition: sanitizeNonNegativeInt(item.repetition, 0),
+        ease_factor: sanitizeEaseFactor(item.easeFactor),
+        next_review_date: sanitizeDateString(item.nextReviewDate),
       });
     }
 
@@ -391,7 +557,12 @@ class SupabaseVocabService implements VocabStorageAdapter {
     if (payloads.length > 0) {
       const { data, error } = await client.from('vocab_items').insert(payloads).select('*');
       if (error) {
-        throw new Error(`로컬 데이터 클라우드 업로드에 실패했습니다: ${error.message}`);
+        throwSupabaseError(
+          'migrateLocalItemsToCloud',
+          '로컬 데이터 클라우드 업로드에 실패했습니다',
+          error,
+          { count: payloads.length }
+        );
       }
       importedItems = ((data ?? []) as VocabItemRow[]).map(mapRowToVocabItem);
     }
