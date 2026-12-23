@@ -545,7 +545,7 @@ export function AddTab({
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Gemini AI 자동 완성 (gemini-2.5-flash)
+                  Gemini AI 자동 완성 (gemini-3.5-flash-lite)
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
                   {geminiReady

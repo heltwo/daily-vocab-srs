@@ -15,7 +15,7 @@ export interface AIAutoFillResponse {
   quizSentence: string;
 }
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export function isGeminiConfigured(): boolean {
   const key = import.meta.env.VITE_GEMINI_API_KEY?.trim();
@@ -30,7 +30,7 @@ function sanitizeVocabType(value: unknown, fallback: VocabType): VocabType {
 }
 
 /**
- * Calls Google Gemini API (gemini-2.5-flash) to auto-complete vocabulary details
+ * Calls Google Gemini API (gemini-3.5-flash-lite) to auto-complete vocabulary details
  * from either an English expression or a Korean meaning.
  */
 export async function generateVocabWithAI(
