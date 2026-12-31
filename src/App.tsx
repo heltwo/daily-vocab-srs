@@ -5,6 +5,7 @@ import { AddTab } from './components/AddTab';
 import { LibraryTab } from './components/LibraryTab';
 import { LoginScreen } from './components/LoginScreen';
 import { Navbar } from './components/Navbar';
+import { RandomQuizTab } from './components/RandomQuizTab';
 import { ReviewTab } from './components/ReviewTab';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { useTheme } from './hooks/useTheme';
@@ -409,6 +410,14 @@ export function App() {
                 todayReviewedCount={todayReviewedCount}
                 onRateItem={handleRateItem}
                 onNavigate={handleTabChange}
+                onSeedSamples={handleSeedSamples}
+              />
+            )}
+            {activeTab === 'quiz' && (
+              <RandomQuizTab
+                items={items}
+                onNavigate={handleTabChange}
+                onForceReview={handleForceReview}
                 onSeedSamples={handleSeedSamples}
               />
             )}

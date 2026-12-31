@@ -1,7 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  CheckCircle2,
   Eye,
   HelpCircle,
   Keyboard,
@@ -10,15 +9,16 @@ import {
   PartyPopper,
   PlusCircle,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Volume2,
-  XCircle,
 } from 'lucide-react';
 import { AppTab, ReviewMode, ReviewRating, VocabItem } from '../types/vocab';
 import { isDueForReview } from '../utils/date';
 import { compareTypingAnswer, TypingComparisonResult } from '../utils/diff';
 import { calculateSM2, formatIntervalLabel } from '../utils/sm2';
 import { isTTSSupported, speakEnglish, stopSpeaking } from '../utils/tts';
+import { ExampleList, QuizSentence, TypingFeedbackBox } from './StudyCardParts';
 import { TypeBadge } from './TypeBadge';
 
 interface ReviewTabProps {
@@ -64,25 +64,6 @@ const RATING_CONFIG: Array<{
       'border-emerald-200 bg-emerald-50/80 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70',
   },
 ];
-
-function renderQuizSentence(sentence: string) {
-  const parts = sentence.split(/(_{3,})/);
-  if (parts.length === 1) {
-    return <span>{sentence}</span>;
-  }
-  return parts.map((part, idx) =>
-    /^_{3,}$/.test(part) ? (
-      <span
-        key={idx}
-        className="mx-1 inline-block min-w-[5.5rem] rounded-lg border-b-2 border-indigo-500 bg-indigo-50 px-3 py-0.5 text-center font-semibold tracking-widest text-indigo-600 dark:border-indigo-400 dark:bg-indigo-950/70 dark:text-indigo-300"
-      >
-        _____
-      </span>
-    ) : (
-      <span key={idx}>{part}</span>
-    )
-  );
-}
 
 export function ReviewTab({
   items,
@@ -262,11 +243,25 @@ export function ReviewTab({
             )}
           </p>
 
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
+            {!isCompletelyEmpty && (
+              <button
+                type="button"
+                onClick={() => onNavigate('quiz')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              >
+                <Shuffle className="h-4 w-4" />
+                무작위 퀴즈 풀기
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('add')}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              className={
+                isCompletelyEmpty
+                  ? 'inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700'
+                  : 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }
             >
               <PlusCircle className="h-4 w-4" />새 표현 추가하기
             </button>
@@ -285,7 +280,7 @@ export function ReviewTab({
                 onClick={() => onNavigate('library')}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                전체 목록에서 강제 복습하기
+                전체 목록 보기
                 <ArrowRight className="h-4 w-4" />
               </button>
             )}
@@ -511,7 +506,7 @@ export function ReviewTab({
               )}
 
               <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-5 text-base font-medium leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-100 sm:text-lg">
-                {renderQuizSentence(currentCard.quizSentence)}
+                <QuizSentence sentence={currentCard.quizSentence} />
               </div>
             </div>
 
@@ -548,99 +543,13 @@ export function ReviewTab({
               <div className="space-y-5 animate-fade-slide">
                 {/* Typing Feedback Box */}
                 {typingResult && (
-                  <div
-                    className={`rounded-2xl border p-5 ${
-                      typingResult.isCorrect
-                        ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/35'
-                        : 'border-rose-200 bg-rose-50/70 dark:border-rose-900/70 dark:bg-rose-950/35'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        {typingResult.isCorrect ? (
-                          <>
-                            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                            <span className="font-bold text-emerald-800 dark:text-emerald-200">
-                              정확해요! 완벽하게 입력했습니다.
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="h-5 w-5 text-rose-600 dark:text-rose-400" />
-                            <span className="font-bold text-rose-800 dark:text-rose-200">
-                              아쉬워요! 틀린 철자를 확인해 보세요.
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      {ttsSupported && (
-                        <button
-                          type="button"
-                          onClick={() => handleSpeak(currentCard.expression)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                            speakingText === currentCard.expression
-                              ? 'bg-indigo-600 text-white'
-                              : 'bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200 hover:bg-indigo-50 dark:bg-slate-800 dark:text-indigo-300 dark:ring-slate-700'
-                          }`}
-                        >
-                          <Volume2 className="h-3.5 w-3.5" />
-                          발음 듣기 (R)
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Visual Diff Comparison */}
-                    <div className="mt-4 space-y-2.5 font-mono text-base sm:text-lg">
-                      {!typingResult.isCorrect && (
-                        <div className="flex flex-wrap items-baseline gap-2">
-                          <span className="w-16 shrink-0 font-sans text-xs font-semibold text-slate-500 dark:text-slate-400">
-                            내 입력
-                          </span>
-                          <div className="flex flex-wrap items-center">
-                            {typingResult.normalizedInput ? (
-                              typingResult.inputFeedback.map((seg, i) => (
-                                <span
-                                  key={i}
-                                  className={
-                                    seg.status === 'wrong'
-                                      ? 'rounded bg-rose-200/90 px-0.5 font-bold text-rose-800 line-through decoration-rose-600 dark:bg-rose-900/80 dark:text-rose-200'
-                                      : 'text-slate-800 dark:text-slate-200'
-                                  }
-                                >
-                                  {seg.char === ' ' ? '\u00A0' : seg.char}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="font-sans text-sm italic text-slate-400">
-                                (미입력)
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="w-16 shrink-0 font-sans text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          정답
-                        </span>
-                        <div className="flex flex-wrap items-center font-bold">
-                          {typingResult.targetFeedback.map((seg, i) => (
-                            <span
-                              key={i}
-                              className={
-                                seg.status === 'missing'
-                                  ? 'rounded bg-amber-200/90 px-0.5 text-amber-950 underline decoration-amber-600 decoration-2 underline-offset-4 dark:bg-amber-800/80 dark:text-amber-100'
-                                  : 'text-emerald-700 dark:text-emerald-300'
-                              }
-                            >
-                              {seg.char === ' ' ? '\u00A0' : seg.char}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <TypingFeedbackBox
+                    result={typingResult}
+                    expression={currentCard.expression}
+                    ttsSupported={ttsSupported}
+                    speakingText={speakingText}
+                    onSpeak={handleSpeak}
+                  />
                 )}
 
                 {/* Nuance */}
@@ -736,63 +645,6 @@ export function ReviewTab({
           </kbd>{' '}
           난이도 평가
         </span>
-      </div>
-    </div>
-  );
-}
-
-function ExampleList({
-  examples,
-  ttsSupported,
-  speakingText,
-  onSpeak,
-}: {
-  examples: VocabItem['examples'];
-  ttsSupported: boolean;
-  speakingText: string | null;
-  onSpeak: (text: string) => void;
-}) {
-  const validExamples = examples.filter((ex) => ex.en.trim() || ex.ko.trim());
-  if (validExamples.length === 0) return null;
-
-  return (
-    <div className="space-y-2.5">
-      <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">실생활 예문</div>
-      <div className="space-y-2.5">
-        {validExamples.map((ex, idx) => (
-          <div
-            key={idx}
-            className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
-          >
-            <div className="space-y-1">
-              {ex.en && (
-                <p className="text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100 sm:text-base">
-                  {ex.en}
-                </p>
-              )}
-              {ex.ko && (
-                <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400 sm:text-sm">
-                  {ex.ko}
-                </p>
-              )}
-            </div>
-            {ttsSupported && ex.en && (
-              <button
-                type="button"
-                onClick={() => onSpeak(ex.en)}
-                aria-label="예문 발음 듣기"
-                title="예문 발음 듣기"
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
-                  speakingText === ex.en
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-white text-slate-500 ring-1 ring-slate-200 hover:text-indigo-600 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700 dark:hover:text-indigo-300'
-                }`}
-              >
-                <Volume2 className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-        ))}
       </div>
     </div>
   );

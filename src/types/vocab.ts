@@ -33,7 +33,15 @@ export type ReviewRating = 1 | 2 | 3 | 4;
 
 export type ReviewMode = 'flashcard' | 'typing';
 
-export type AppTab = 'review' | 'add' | 'library';
+export type RandomQuizMode = 'multiple_choice' | 'typing' | 'flashcard';
+
+export type MultipleChoiceDirection = 'ko_to_en' | 'en_to_ko' | 'mixed';
+
+export type QuizCountOption = 5 | 10 | 20 | 'all';
+
+export type VocabTypeFilter = 'all' | VocabType;
+
+export type AppTab = 'review' | 'quiz' | 'add' | 'library';
 
 export type VocabStatusFilter = 'all' | 'due' | 'learning' | 'mastered';
 

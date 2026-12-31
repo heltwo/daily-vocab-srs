@@ -1,4 +1,13 @@
-import { BookOpenCheck, Library, LogOut, Moon, PlusCircle, RotateCcw, Sun } from 'lucide-react';
+import {
+  BookOpenCheck,
+  Library,
+  LogOut,
+  Moon,
+  PlusCircle,
+  RotateCcw,
+  Shuffle,
+  Sun,
+} from 'lucide-react';
 import { AppTab } from '../types/vocab';
 
 interface NavbarProps {
@@ -19,6 +28,7 @@ const NAV_ITEMS: Array<{
   icon: typeof RotateCcw;
 }> = [
   { id: 'review', label: '오늘의 복습', shortLabel: '복습', icon: RotateCcw },
+  { id: 'quiz', label: '무작위 퀴즈', shortLabel: '퀴즈', icon: Shuffle },
   { id: 'add', label: '표현 추가', shortLabel: '추가', icon: PlusCircle },
   { id: 'library', label: '전체 목록 & 통계', shortLabel: '목록·통계', icon: Library },
 ];
@@ -142,7 +152,7 @@ export function Navbar({
 
       {/* Mobile Bottom Tab Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 py-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-4 px-2 py-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
